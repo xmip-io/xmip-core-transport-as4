@@ -110,6 +110,22 @@ pub struct As4Transport {
     inbound: Inbound,
 }
 
+/// Where, as whom, and what is kept: a signer and a check have nothing to
+/// show.
+#[cfg(feature = "default")]
+impl std::fmt::Debug for As4Transport {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("As4Transport")
+            .field("endpoint", &self.endpoint)
+            .field("template", &self.template)
+            .field("checked", &self.check.is_some())
+            .field("timeout", &self.timeout)
+            .field("connections", &self.connections)
+            .field("inbound", &self.inbound)
+            .finish_non_exhaustive()
+    }
+}
+
 #[cfg(feature = "default")]
 impl As4Transport {
     /// Speak as Party `me` to Party `party` at `endpoint` —
@@ -245,8 +261,7 @@ impl As4Transport {
         let acknowledgement = Acknowledgement::deferred(move |verdict| {
             // A Receipt that cannot be signed lets the Party go unanswered
             // — the dropped reply shuts its connection — and it resends.
-            let answer = receipting.answer(&answered, verdict)?;
-            reply.answer(&answer)
+            reply.answer(receipting.answer(&answered, verdict)?)
         });
         Ok(Some((
             message,
@@ -347,8 +362,7 @@ impl Transport for As4Transport {
     /// ([`envelope::message_id_of`]): a receiving MSH that has seen it
     /// receipts it again and does not deliver it again.
     fn send_from(&self, target: &str, outgoing: transport::Outgoing<'_>) -> Result<()> {
-        let bytes: &[u8] = &outgoing.gather()?;
-        self.post(target, bytes, outgoing.key())
+        self.post(target, outgoing.gather()?.into_owned(), outgoing.key())
     }
 
     /// The Parties turned away at their own connection: a POST that is not
@@ -361,11 +375,12 @@ impl Transport for As4Transport {
 
 #[cfg(feature = "default")]
 impl As4Transport {
-    /// The one send: one User Message posted and its Receipt verified.
-    fn post(&self, target: &str, bytes: &[u8], key: Option<&str>) -> Result<()> {
+    /// The one send: one User Message, its bytes taken, posted and its
+    /// Receipt verified.
+    fn post(&self, target: &str, bytes: Vec<u8>, key: Option<&str>) -> Result<()> {
         let endpoint = Endpoint::parse_under(self.resolve(target), &SCHEMES)?;
         let message = self.template.fresh().keyed(key);
-        let attachments = vec![(message.payload_cid.clone(), bytes.to_vec())];
+        let attachments = vec![(message.payload_cid.clone(), bytes)];
         let envelope = self
             .receipting
             .signer

@@ -53,7 +53,7 @@ pub fn pack(envelope: &str, attachments: &[(String, Vec<u8>)]) -> (String, Vec<u
 pub fn unpack(content_type: &str, body: &[u8]) -> Result<(String, Attachments)> {
     let Some(boundary) = mime::parameter(content_type, "boundary") else {
         if is_envelope(content_type) {
-            return Ok((envelope_text(body)?, Vec::new()));
+            return Ok((envelope_text(body.to_vec())?, Vec::new()));
         }
         return Err(protocol_error(format!(
             "a body that is neither SOAP nor multipart/related: {content_type}"
@@ -66,7 +66,7 @@ pub fn unpack(content_type: &str, body: &[u8]) -> Result<(String, Attachments)> 
     for part in parts {
         let kind = part.content_type().unwrap_or_default();
         if envelope.is_none() && is_envelope(kind) {
-            envelope = Some(envelope_text(&part.body)?);
+            envelope = Some(envelope_text(part.body)?);
         } else {
             let cid = part.content_id().unwrap_or_default().to_string();
             attachments.push((cid, part.body));
@@ -77,10 +77,10 @@ pub fn unpack(content_type: &str, body: &[u8]) -> Result<(String, Attachments)> 
     Ok((envelope, attachments))
 }
 
-/// The envelope's bytes as the UTF-8 text SOAP writes it in, or refused:
-/// never read lossily.
-fn envelope_text(bytes: &[u8]) -> Result<String> {
-    String::from_utf8(bytes.to_vec()).map_err(|refused| {
+/// The envelope's bytes, taken, as the UTF-8 text SOAP writes it in, or
+/// refused: never read lossily.
+fn envelope_text(bytes: Vec<u8>) -> Result<String> {
+    String::from_utf8(bytes).map_err(|refused| {
         protocol_error(format!(
             "a SOAP envelope that is not UTF-8 text: {}",
             refused.utf8_error()

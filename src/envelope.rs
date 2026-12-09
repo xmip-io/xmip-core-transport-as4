@@ -186,7 +186,7 @@ impl UserMessage {
             service: required("Service")?,
             action: required("Action")?,
             conversation_id: xml::text(user, "ConversationId")?.unwrap_or_default(),
-            payload_cid: href.trim_start_matches("cid:").to_string(),
+            payload_cid: href.trim_prefix("cid:").to_string(),
             party_type: match xml::content(user, "From") {
                 Some(from) => xml::attribute(from, "PartyId", "type")?,
                 None => None,
@@ -216,6 +216,10 @@ fn property_elements(properties: &[(String, String)]) -> String {
     properties
         .iter()
         .fold(String::new(), |mut out, (name, value)| {
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "writing to a String never fails"
+            )]
             let _ = write!(
                 out,
                 "<eb:Property name=\"{}\">{}</eb:Property>",

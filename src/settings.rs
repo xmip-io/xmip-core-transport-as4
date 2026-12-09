@@ -45,8 +45,8 @@ impl Configured for As4Transport {
         self
     }
 
-    /// Each callers turn on a Receive Location, and an HTTP/2 peers frames
-    /// in a span both ways, counted on clock.
+    /// Each caller's turn on a Receive Location, and an HTTP/2 peer's frames
+    /// in a span both ways, counted on `clock`.
     fn timed_by(mut self, clock: &std::sync::Arc<dyn xcore::Clock>) -> Self {
         self.inbound = self.inbound.timed_by(clock);
         self.connections = self.connections.timed_by(clock);
