@@ -100,10 +100,15 @@ impl Receipting {
         if seen.iter().any(|id| id == message_id) {
             return;
         }
-        if seen.len() == REMEMBERED {
-            seen.pop_front();
-        }
-        seen.push_back(message_id.to_string());
+        // Once full, the oldest id's text is reused for the newest.
+        let mut id = if seen.len() == REMEMBERED {
+            seen.pop_front().unwrap_or_default()
+        } else {
+            String::new()
+        };
+        id.clear();
+        id.push_str(message_id);
+        seen.push_back(id);
     }
 }
 

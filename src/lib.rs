@@ -376,7 +376,7 @@ impl As4Transport {
     /// Receipt verified.
     fn post(&self, target: &str, bytes: Vec<u8>, key: Option<&str>) -> Result<()> {
         let endpoint = Endpoint::parse_under(self.resolve(target), &SCHEMES)?;
-        let message = self.template.fresh().keyed(key);
+        let message = self.template.fresh(key);
         let attachments = vec![(message.payload_cid.clone(), bytes)];
         let envelope = self
             .receipting
@@ -515,7 +515,7 @@ mod tests {
         let (far_end, listener, address) = far_end();
         let sender = std::thread::spawn(move || {
             let near = near(&address, "Buyer", "Seller");
-            let message = near.template().fresh();
+            let message = near.template().fresh(None);
             let near = near.shaped(message);
             let attachments = vec![(envelope::PAYLOAD_CID.to_string(), b"once".to_vec())];
             let (content_type, body) = mime::pack(near.template().envelope(), attachments);
@@ -547,7 +547,7 @@ mod tests {
             .to_string();
         let sender = std::thread::spawn(move || {
             let near = near(&address, "Buyer", "Seller");
-            let message = near.template().fresh();
+            let message = near.template().fresh(None);
             let near = near.shaped(message);
             let attachments = vec![(envelope::PAYLOAD_CID.to_string(), b"twice".to_vec())];
             let (content_type, body) = mime::pack(near.template().envelope(), attachments);

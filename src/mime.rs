@@ -10,13 +10,18 @@
 //! back to the byte. What is AS4's here is which part is the envelope and
 //! how the others are named.
 
+use std::borrow::Cow;
 use std::iter;
+use std::str::Utf8Error;
 
 use codec::mime::{self, Part};
-use transport::error::{Result, protocol_error};
+use transport::error::{Result, TransportError, protocol_error};
 
 /// The media type of the envelope part.
 const SOAP_TYPE: &str = "application/soap+xml";
+/// The `Content-Type` of the envelope part, and of an envelope alone:
+/// [`SOAP_TYPE`] in UTF-8.
+const SOAP_TEXT: &str = "application/soap+xml; charset=utf-8";
 /// The content id the envelope part carries.
 const ROOT_CID: &str = "envelope@xmip";
 
@@ -27,39 +32,39 @@ const ENVELOPE_TYPES: [&str; 3] = [SOAP_TYPE, "text/xml", "application/xml"];
 pub type Attachments = Vec<(String, Vec<u8>)>;
 
 /// `envelope` and `attachments` — each a content id and its bytes — as
-/// one body, and the `Content-Type` that describes it. Both are taken: a
-/// payload is copied once, into the body.
+/// one body, and the `Content-Type` that describes it: a fixed one for an
+/// envelope alone. Both are taken: a payload is copied once, into the body.
 #[must_use]
-pub fn pack(envelope: String, attachments: Attachments) -> (String, Vec<u8>) {
-    let soap = format!("{SOAP_TYPE}; charset=utf-8");
+pub fn pack(envelope: String, attachments: Attachments) -> (Cow<'static, str>, Vec<u8>) {
     if attachments.is_empty() {
-        return (soap, envelope.into_bytes());
+        return (Cow::Borrowed(SOAP_TEXT), envelope.into_bytes());
     }
     let boundary = mime::boundary();
     let content_type = format!(
         "multipart/related; boundary=\"{boundary}\"; type=\"{SOAP_TYPE}\"; start=\"<{ROOT_CID}>\""
     );
-    let parts: Vec<Part> = iter::once(part(ROOT_CID, &soap, envelope.into_bytes()))
+    let parts: Vec<Part> = iter::once(part(ROOT_CID, SOAP_TEXT, envelope.into_bytes()))
         .chain(
             attachments
                 .into_iter()
                 .map(|(cid, bytes)| part(&cid, "application/octet-stream", bytes)),
         )
         .collect();
-    (content_type, mime::write(&boundary, &parts))
+    (Cow::Owned(content_type), mime::write(&boundary, &parts))
 }
 
 /// The envelope and the attachments a body carries, read by its
-/// `Content-Type`.
+/// `Content-Type`: an envelope alone lent from `body`, never copied.
 ///
 /// # Errors
 /// Where the body is neither an envelope nor a multipart, a part has no
 /// end, no part is the envelope, or the envelope is not UTF-8 text. The
 /// attachments are bytes and come back as they arrived.
-pub fn unpack(content_type: &str, body: &[u8]) -> Result<(String, Attachments)> {
+pub fn unpack<'b>(content_type: &str, body: &'b [u8]) -> Result<(Cow<'b, str>, Attachments)> {
     let Some(boundary) = mime::parameter(content_type, "boundary") else {
         if is_envelope(content_type) {
-            return Ok((envelope_text(body.to_vec())?, Vec::new()));
+            let envelope = str::from_utf8(body).map_err(not_text)?;
+            return Ok((Cow::Borrowed(envelope), Vec::new()));
         }
         return Err(protocol_error(format!(
             "a body that is neither SOAP nor multipart/related: {content_type}"
@@ -68,11 +73,14 @@ pub fn unpack(content_type: &str, body: &[u8]) -> Result<(String, Attachments)> 
     let parts =
         mime::read(body, boundary).map_err(|refusal| protocol_error(refusal.to_string()))?;
     let mut envelope = None;
-    let mut attachments = Vec::new();
+    // Every part but the envelope.
+    let mut attachments = Vec::with_capacity(parts.len().saturating_sub(1));
     for part in parts {
         let kind = part.content_type().unwrap_or_default();
         if envelope.is_none() && is_envelope(kind) {
-            envelope = Some(envelope_text(part.body)?);
+            let text =
+                String::from_utf8(part.body).map_err(|refused| not_text(refused.utf8_error()))?;
+            envelope = Some(text);
         } else {
             let cid = part.content_id().unwrap_or_default().to_string();
             attachments.push((cid, part.body));
@@ -80,18 +88,13 @@ pub fn unpack(content_type: &str, body: &[u8]) -> Result<(String, Attachments)> 
     }
     let envelope =
         envelope.ok_or_else(|| protocol_error("a multipart with no SOAP envelope in it"))?;
-    Ok((envelope, attachments))
+    Ok((Cow::Owned(envelope), attachments))
 }
 
-/// The envelope's bytes, taken, as the UTF-8 text SOAP writes it in, or
-/// refused: never read lossily.
-fn envelope_text(bytes: Vec<u8>) -> Result<String> {
-    String::from_utf8(bytes).map_err(|refused| {
-        protocol_error(format!(
-            "a SOAP envelope that is not UTF-8 text: {}",
-            refused.utf8_error()
-        ))
-    })
+/// What an envelope that is not the UTF-8 text SOAP writes it in is
+/// refused with: it is never read lossily.
+fn not_text(refused: Utf8Error) -> TransportError {
+    protocol_error(format!("a SOAP envelope that is not UTF-8 text: {refused}"))
 }
 
 /// One part: its type, written `binary`, and its content id.

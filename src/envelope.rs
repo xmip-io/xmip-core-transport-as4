@@ -76,33 +76,34 @@ impl UserMessage {
         }
     }
 
-    /// This message again as a new one: a new id, a new timestamp, a new
-    /// conversation, everything else as it was — what a Send Location
-    /// does with the message it was configured with, per send.
+    /// This message again as a new one: a new timestamp, everything else as
+    /// it was — what a Send Location does with the message it was
+    /// configured with, per send. Its `eb:MessageId`, and the conversation
+    /// it opens, is formed from `key` where there is one
+    /// ([`message_id_of`]): the same on every attempt of one delivery,
+    /// which a receiving MSH detects a duplicate by and receipts again
+    /// rather than deliver again. Where there is none, it is new.
+    ///
+    /// Only what is kept is copied: until 2026-12-09 the whole message was
+    /// cloned and its id, conversation and timestamp dropped, and a keyed
+    /// send drew a random id only to replace it.
     #[must_use]
-    pub fn fresh(&self) -> Self {
-        let message_id = next_id();
+    pub fn fresh(&self, key: Option<&str>) -> Self {
+        let message_id = key.map_or_else(next_id, message_id_of);
         Self {
             conversation_id: message_id.clone(),
             message_id,
             timestamp: timestamp_now(),
-            ..self.clone()
-        }
-    }
-
-    /// This message, its `eb:MessageId` — and the conversation it opens —
-    /// formed from `key` where there is one ([`message_id_of`]): the same on
-    /// every attempt of one delivery, which a receiving MSH detects a
-    /// duplicate by and receipts again rather than deliver again.
-    #[must_use]
-    pub fn keyed(self, key: Option<&str>) -> Self {
-        match key {
-            Some(key) => Self {
-                message_id: message_id_of(key),
-                conversation_id: message_id_of(key),
-                ..self
-            },
-            None => self,
+            from: self.from.clone(),
+            to: self.to.clone(),
+            service: self.service.clone(),
+            action: self.action.clone(),
+            payload_cid: self.payload_cid.clone(),
+            party_type: self.party_type.clone(),
+            service_type: self.service_type.clone(),
+            agreement: self.agreement.clone(),
+            properties: self.properties.clone(),
+            payload_properties: self.payload_properties.clone(),
         }
     }
 
@@ -288,13 +289,18 @@ pub fn message_id_of(key: &str) -> String {
 }
 
 /// A message id no other message carries: 128 random bits in hex, `@xmip`.
-pub(crate) fn next_id() -> String {
+/// Peppol's Standard Business Document header takes its instance
+/// identifier here.
+#[must_use]
+pub fn next_id() -> String {
     format!("{}@xmip", hex::encode(&random::array::<16>()))
 }
 
 /// The `eb:Timestamp` a message or a signal made now carries: RFC 3339 in
-/// UTC to the second, off the one clock (`xcore::Clock`).
-pub(crate) fn timestamp_now() -> String {
+/// UTC to the second, off the one clock (`xcore::Clock`). Peppol's Standard
+/// Business Document header takes its creation time here.
+#[must_use]
+pub fn timestamp_now() -> String {
     CivilTime::from_unix(SystemClock.unix_seconds()).rfc3339()
 }
 
@@ -364,7 +370,7 @@ mod tests {
             UserMessage::from_envelope(&envelope).expect("read"),
             message
         );
-        let again = message.fresh();
+        let again = message.fresh(None);
         assert_ne!(again.message_id, message.message_id);
         assert_eq!(again.conversation_id, again.message_id);
         assert_eq!(again.properties, message.properties);
