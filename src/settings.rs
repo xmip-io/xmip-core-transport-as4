@@ -64,17 +64,16 @@ impl Configured for As4Transport {
 mod tests {
     use super::*;
     use crate::declaration::TEST_SERVICE;
-    use xcore::settings::{Applies, Given};
+    use xcore::settings::{Applies, given};
 
     #[test]
     fn as4_declares_its_settings_and_reads_through_them() {
-        assert_eq!(As4Transport::SETTINGS.problems(), Vec::<String>::new());
-        let text = |name: &str, value: &str| (name.to_string(), Given::Text(value.to_string()));
+        As4Transport::SETTINGS.assert_sound();
         let given = [
-            text("party_id", "Buyer"),
-            text("to_party_id", "Seller"),
-            text("action", "Submit"),
-            text("timeout", "30s"),
+            given("party_id", "Buyer"),
+            given("to_party_id", "Seller"),
+            given("action", "Submit"),
+            given("timeout", "30s"),
         ];
         let sent =
             As4Transport::open("as4://party:8080/msh", Applies::Send, &given).expect("built");
