@@ -76,7 +76,7 @@ pub use signal::Signal;
 #[cfg(feature = "default")]
 pub use signer::{Signer, Unsigned};
 #[cfg(feature = "default")]
-use transport::error::{Result, TransportError, protocol_error};
+use transport::error::{Result, protocol_error};
 #[cfg(feature = "default")]
 use transport::{Acknowledgement, Arrived, Directions, Taken, Transport, Verdict};
 
@@ -403,6 +403,7 @@ mod tests {
     use net::http::{exchange, read_request, write_response};
     use std::io::{Read, Write};
     use transport::Configured;
+    use transport::error::TransportError;
     use transport::socket;
 
     fn secs(n: u64) -> Duration {
