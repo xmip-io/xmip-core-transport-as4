@@ -1,6 +1,9 @@
 #![forbid(unsafe_code)]
 // A Party's bytes are read with checked arithmetic and checked indexing.
-#![warn(clippy::arithmetic_side_effects, clippy::indexing_slicing)]
+#![cfg_attr(
+    not(test),
+    warn(clippy::arithmetic_side_effects, clippy::indexing_slicing)
+)]
 
 //! Streams that arrive as AS4 User Messages. One User Message is one
 //! Stream, its parties and its collaboration beside it.
@@ -281,19 +284,15 @@ impl As4Transport {
                 self.receipting.signer.verify(&envelope, &attachments)?;
                 Signal::from_envelope(&envelope)
             });
-        if !(200..300).contains(&response.status) {
-            let retryable = http::status::retryable(response.status);
-            let why = match signal {
+        http::status::answered(response.status, || {
+            let why = match &signal {
                 Ok(Signal::Error {
                     code, description, ..
                 }) => format!("{code}: {description}"),
                 _ => String::from("no signal in the answer"),
             };
-            return Err(TransportError {
-                message: format!("the Party answered {} — {why}", response.status),
-                retryable,
-            });
-        }
+            format!("the Party answered {} — {why}", response.status)
+        })?;
         match signal? {
             Signal::Receipt { ref_to, .. } if ref_to == sent.message_id => Ok(()),
             Signal::Receipt { ref_to, .. } => Err(protocol_error(format!(
