@@ -3,6 +3,7 @@
 //! settings through (ADR-0064, amendments 2026-09-26 and 2026-11-26).
 
 use transport::Configured;
+use transport::configured::Keeping;
 use transport::error::Result;
 use xcore::settings::{Read, Settings};
 
@@ -39,11 +40,14 @@ impl Configured for As4Transport {
         )
     }
 
-    /// Each caller's turn on a Receive Location taking at most `turn`.
-    fn turning_within(mut self, turn: std::time::Duration) -> Self {
-        self.inbound = self.inbound.turning_within(turn);
-        self
-    }
+    /// The listener [`As4Transport::take_next`] takes from, bound where a
+    /// Receive Location listens ([`As4Transport::bind`]), and each caller's
+    /// turn on it.
+    const KEPT: Option<Keeping<Self>> = Some(Keeping {
+        kept: |me| &me.inbound,
+        kept_mut: |me| &mut me.inbound,
+        bind: Self::bind,
+    });
 
     /// Each caller's turn on a Receive Location, and an HTTP/2 peer's frames
     /// in a span both ways, counted on `clock`.
@@ -51,12 +55,6 @@ impl Configured for As4Transport {
         self.inbound = self.inbound.timed_by(clock);
         self.connections = self.connections.timed_by(clock);
         self
-    }
-
-    /// The listener [`As4Transport::take_next`] takes from, bound where a
-    /// Receive Location listens ([`As4Transport::bind`]).
-    fn listening(&self) -> Result<Option<&str>> {
-        self.inbound.bound(|| self.bind()).map(Some)
     }
 }
 
