@@ -22,7 +22,7 @@ impl Configured for As4Transport {
     }
 
     fn configured(address: &str, settings: &Read) -> Result<Self> {
-        // Unsigned until the Location's credentials supply the certificate.
+        // Unsigned until the Location's secret supplies the certificate.
         let transport = Self::new(
             address,
             settings.text("party_id"),

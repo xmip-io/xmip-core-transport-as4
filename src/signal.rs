@@ -41,7 +41,7 @@ impl Signal {
     /// in.
     #[must_use]
     pub fn receipt(message: &UserMessage) -> String {
-        wrap(&format!(
+        wrap(format_args!(
             "<eb:SignalMessage>{}<eb:Receipt>{}</eb:Receipt></eb:SignalMessage>",
             info(Some(&message.message_id)),
             message.element()
@@ -52,7 +52,7 @@ impl Signal {
     /// the sender's log.
     #[must_use]
     pub fn error(ref_to: Option<&str>, code: &str, description: &str) -> String {
-        wrap(&format!(
+        wrap(format_args!(
             "<eb:SignalMessage>{}<eb:Error category=\"Content\" errorCode=\"{}\" \
              origin=\"ebMS\" severity=\"failure\"><eb:Description xml:lang=\"en\">{}\
              </eb:Description></eb:Error></eb:SignalMessage>",

@@ -32,6 +32,11 @@ http = { workspace = true, optional = true }
 # (`net::Endpoint`): the one codec every technology riding on HTTP calls.
 net = { workspace = true, optional = true }
 
+[dev-dependencies]
+# The loopback payloads the tests drive, from the capability's test
+# support and never a production build (ADR-0044).
+transport = { workspace = true, features = ["test-support"] }
+
 [lints]
 workspace = true
 

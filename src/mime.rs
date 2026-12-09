@@ -10,6 +10,8 @@
 //! back to the byte. What is AS4's here is which part is the envelope and
 //! how the others are named.
 
+use std::iter;
+
 use codec::mime::{self, Part};
 use transport::error::{Result, protocol_error};
 
@@ -25,21 +27,25 @@ const ENVELOPE_TYPES: [&str; 3] = [SOAP_TYPE, "text/xml", "application/xml"];
 pub type Attachments = Vec<(String, Vec<u8>)>;
 
 /// `envelope` and `attachments` — each a content id and its bytes — as
-/// one body, and the `Content-Type` that describes it.
+/// one body, and the `Content-Type` that describes it. Both are taken: a
+/// payload is copied once, into the body.
 #[must_use]
-pub fn pack(envelope: &str, attachments: &[(String, Vec<u8>)]) -> (String, Vec<u8>) {
+pub fn pack(envelope: String, attachments: Attachments) -> (String, Vec<u8>) {
     let soap = format!("{SOAP_TYPE}; charset=utf-8");
     if attachments.is_empty() {
-        return (soap, envelope.as_bytes().to_vec());
+        return (soap, envelope.into_bytes());
     }
     let boundary = mime::boundary();
     let content_type = format!(
         "multipart/related; boundary=\"{boundary}\"; type=\"{SOAP_TYPE}\"; start=\"<{ROOT_CID}>\""
     );
-    let mut parts = vec![part(ROOT_CID, &soap, envelope.as_bytes())];
-    for (cid, bytes) in attachments {
-        parts.push(part(cid, "application/octet-stream", bytes));
-    }
+    let parts: Vec<Part> = iter::once(part(ROOT_CID, &soap, envelope.into_bytes()))
+        .chain(
+            attachments
+                .into_iter()
+                .map(|(cid, bytes)| part(&cid, "application/octet-stream", bytes)),
+        )
+        .collect();
     (content_type, mime::write(&boundary, &parts))
 }
 
@@ -89,7 +95,7 @@ fn envelope_text(bytes: Vec<u8>) -> Result<String> {
 }
 
 /// One part: its type, written `binary`, and its content id.
-fn part(cid: &str, content_type: &str, bytes: &[u8]) -> Part {
+fn part(cid: &str, content_type: &str, bytes: Vec<u8>) -> Part {
     Part::new(bytes)
         .header("Content-Type", content_type)
         .header("Content-Transfer-Encoding", "binary")
@@ -110,11 +116,11 @@ mod tests {
     fn an_envelope_and_its_attachments_come_back_off_the_body_they_went_in() {
         let every: Vec<u8> = (0..=255).collect();
         let attachments = vec![
-            ("payload@xmip".to_string(), every.clone()),
+            ("payload@xmip".to_string(), every),
             ("empty@xmip".to_string(), Vec::new()),
             ("crlf@xmip".to_string(), b"\r\n--\r\n".to_vec()),
         ];
-        let (content_type, body) = pack("<Envelope/>", &attachments);
+        let (content_type, body) = pack("<Envelope/>".to_string(), attachments.clone());
         assert!(content_type.starts_with("multipart/related; boundary=\"=_xmip_"));
         assert!(body.ends_with(b"--\r\n"));
         let (envelope, back) = unpack(&content_type, &body).expect("unpacked");
@@ -124,12 +130,12 @@ mod tests {
 
     #[test]
     fn a_signal_travels_as_the_envelope_alone() {
-        let (content_type, body) = pack("<Receipt/>", &[]);
+        let (content_type, body) = pack("<Receipt/>".to_string(), Vec::new());
         assert_eq!(content_type, "application/soap+xml; charset=utf-8");
         assert_eq!(body, b"<Receipt/>");
         let (envelope, back) = unpack(&content_type, &body).expect("unpacked");
         assert_eq!(envelope, "<Receipt/>");
-        assert_eq!(back, [] as [(String, std::vec::Vec<u8>); 0]);
+        assert_eq!(back, [] as [(String, Vec<u8>); 0]);
     }
 
     #[test]
@@ -151,7 +157,10 @@ mod tests {
         let refused = unpack(SOAP_TYPE, b"<E>\xff</E>").expect_err("not UTF-8");
         assert!(refused.message.contains("not UTF-8"), "{refused}");
         let bytes = vec![0xff, 0xfe, 0x00];
-        let (content_type, body) = pack("<E/>", &[("p@xmip".to_string(), bytes.clone())]);
+        let (content_type, body) = pack(
+            "<E/>".to_string(),
+            vec![("p@xmip".to_string(), bytes.clone())],
+        );
         let (_, back) = unpack(&content_type, &body).expect("unpacked");
         assert_eq!(back, vec![("p@xmip".to_string(), bytes)]);
         let theirs = b"--b1\r\nContent-Type: text/xml\r\n\r\n<E>\xfe</E>\r\n--b1--\r\n";

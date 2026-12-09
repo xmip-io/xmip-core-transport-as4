@@ -1,4 +1,6 @@
 #![forbid(unsafe_code)]
+// A Party's bytes are read with checked arithmetic and checked indexing.
+#![warn(clippy::arithmetic_side_effects, clippy::indexing_slicing)]
 
 //! Streams that arrive as AS4 User Messages. One User Message is one
 //! Stream, its parties and its collaboration beside it.
@@ -52,11 +54,7 @@ pub mod signal;
 pub mod signer;
 
 #[cfg(feature = "default")]
-use std::net::TcpListener;
-#[cfg(feature = "default")]
-use std::sync::Arc;
-#[cfg(feature = "default")]
-use std::time::Duration;
+use std::{net::TcpListener, sync::Arc, time::Duration};
 
 #[cfg(feature = "default")]
 pub use envelope::UserMessage;
@@ -385,15 +383,16 @@ impl As4Transport {
             .receipting
             .signer
             .sign(message.envelope(), &attachments)?;
-        let (content_type, body) = mime::pack(&envelope, &attachments);
-        let request = Request::new("POST", endpoint.path())
-            .header("Host", &endpoint.authority())
-            .header("Content-Type", &content_type)
-            .body(&body);
-        let offer = Offer::Http11;
-        let response = self
-            .connections
-            .exchange(&endpoint, self.timeout, offer, &request)?;
+        let (content_type, body) = mime::pack(envelope, attachments);
+        let request = Request {
+            body,
+            ..Request::new("POST", endpoint.path())
+                .header("Host", &endpoint.authority())
+                .header("Content-Type", &content_type)
+        };
+        let response =
+            self.connections
+                .exchange(&endpoint, self.timeout, Offer::Http11, &request)?;
         self.verify_receipt(&response, &message)
     }
 }
@@ -519,7 +518,7 @@ mod tests {
             let message = near.template().fresh();
             let near = near.shaped(message);
             let attachments = vec![(envelope::PAYLOAD_CID.to_string(), b"once".to_vec())];
-            let (content_type, body) = mime::pack(&near.template().envelope(), &attachments);
+            let (content_type, body) = mime::pack(near.template().envelope(), attachments);
             for _ in 0..2 {
                 let request = Request::new("POST", "/msh")
                     .header("Host", &address)
@@ -551,7 +550,7 @@ mod tests {
             let message = near.template().fresh();
             let near = near.shaped(message);
             let attachments = vec![(envelope::PAYLOAD_CID.to_string(), b"twice".to_vec())];
-            let (content_type, body) = mime::pack(&near.template().envelope(), &attachments);
+            let (content_type, body) = mime::pack(near.template().envelope(), attachments);
             let mut said = Vec::new();
             for _ in 0..3 {
                 let request = Request::new("POST", "/msh")
@@ -576,11 +575,14 @@ mod tests {
         assert_eq!(again.taken().expect("taken").bytes, b"twice");
         assert!(seller.take_next().expect("third").is_none(), "taken once");
         let said = sender.join().expect("thread").expect("exchanged");
-        let refused = said[0].as_ref().expect_err("refused");
+        let [refused, second, third] = said.as_slice() else {
+            panic!("three posts: {said:?}");
+        };
+        let refused = refused.as_ref().expect_err("refused");
         assert!(refused.retryable, "{refused}");
         assert!(refused.message.contains("503"), "{refused}");
         assert!(refused.message.contains("EBMS:0004"), "{refused}");
-        assert!(said[1].is_ok() && said[2].is_ok(), "{said:?}");
+        assert!(second.is_ok() && third.is_ok(), "{said:?}");
     }
 
     #[test]
@@ -652,7 +654,7 @@ mod tests {
             let (mut reader, mut writer) = socket::split(stream).expect("split");
             read_request(&mut reader).expect("read");
             let other = UserMessage::new("Buyer", "Seller", "s", "a");
-            write_response(&mut writer, &soap(200, &Signal::receipt(&other))).expect("answered");
+            write_response(&mut writer, &soap(200, Signal::receipt(&other))).expect("answered");
         });
         let error = near(&address, "Buyer", "Seller")
             .send("", b"ISA")
