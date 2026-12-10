@@ -15,6 +15,7 @@
 //! Party keeps the message and sends it again. A message seen before is
 //! receipted again at once and not handed up again.
 
+use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 use xcore::lock::Locked;
 
@@ -41,22 +42,22 @@ const REFUSED: &str = "the message was refused; do not send it again";
 /// The signer Receipts are signed with and the message ids taken, shared
 /// with every arrival's acknowledgement.
 #[derive(Clone)]
-pub struct Receipting {
-    pub signer: Arc<dyn Signer>,
-    seen: Arc<Mutex<Vec<String>>>,
+pub(crate) struct Receipting {
+    pub(crate) signer: Arc<dyn Signer>,
+    seen: Arc<Mutex<VecDeque<String>>>,
 }
 
 impl Receipting {
     /// Signing with `signer`, nothing seen.
-    pub fn new(signer: Arc<dyn Signer>) -> Self {
+    pub(crate) fn new(signer: Arc<dyn Signer>) -> Self {
         Self {
             signer,
-            seen: Arc::new(Mutex::new(Vec::new())),
+            seen: Arc::new(Mutex::new(VecDeque::new())),
         }
     }
 
     /// Whether `message_id` was taken before.
-    pub fn seen(&self, message_id: &str) -> bool {
+    pub(crate) fn seen(&self, message_id: &str) -> bool {
         self.seen.locked().iter().any(|id| id == message_id)
     }
 
@@ -66,7 +67,7 @@ impl Receipting {
     ///
     /// # Errors
     /// Where the Receipt could not be signed; nothing is remembered then.
-    pub fn answer(&self, message: &UserMessage, verdict: Verdict) -> Result<Response> {
+    pub(crate) fn answer(&self, message: &UserMessage, verdict: Verdict) -> Result<Response> {
         let at = Some(message.message_id.as_str());
         match verdict {
             Verdict::Accepted => {
@@ -76,11 +77,11 @@ impl Receipting {
             }
             Verdict::Refused(why) => Ok(soap(
                 server::refused(why),
-                &Signal::error(at, code(why), REFUSED),
+                Signal::error(at, code(why), REFUSED),
             )),
             Verdict::Failed => Ok(soap(
                 server::FAILED,
-                &Signal::error(at, signal::OTHER, SEND_AGAIN),
+                Signal::error(at, signal::OTHER, SEND_AGAIN),
             )),
         }
     }
@@ -89,9 +90,9 @@ impl Receipting {
     ///
     /// # Errors
     /// Where the Receipt could not be signed.
-    pub fn receipt(&self, message: &UserMessage) -> Result<Response> {
+    pub(crate) fn receipt(&self, message: &UserMessage) -> Result<Response> {
         let receipt = self.signer.sign(Signal::receipt(message), &[])?;
-        Ok(soap(200, &receipt))
+        Ok(soap(200, receipt))
     }
 
     fn remember(&self, message_id: &str) {
@@ -99,10 +100,15 @@ impl Receipting {
         if seen.iter().any(|id| id == message_id) {
             return;
         }
-        if seen.len() == REMEMBERED {
-            seen.remove(0);
-        }
-        seen.push(message_id.to_string());
+        // Once full, the oldest id's text is reused for the newest.
+        let mut id = if seen.len() == REMEMBERED {
+            seen.pop_front().unwrap_or_default()
+        } else {
+            String::new()
+        };
+        id.clear();
+        id.push_str(message_id);
+        seen.push_back(id);
     }
 }
 
@@ -118,11 +124,12 @@ const fn code(why: Refusal) -> &'static str {
 }
 
 /// `envelope` as the answer with `status`.
-pub fn soap(status: u16, envelope: &str) -> Response {
-    let (content_type, body) = mime::pack(envelope, &[]);
-    Response::new(status)
-        .header("Content-Type", &content_type)
-        .body(&body)
+pub(crate) fn soap(status: u16, envelope: String) -> Response {
+    let (content_type, body) = mime::pack(envelope, Vec::new());
+    Response {
+        body,
+        ..Response::new(status).header("Content-Type", &content_type)
+    }
 }
 
 #[cfg(test)]

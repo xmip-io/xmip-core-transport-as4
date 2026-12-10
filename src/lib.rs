@@ -1,4 +1,9 @@
 #![forbid(unsafe_code)]
+// A Party's bytes are read with checked arithmetic and checked indexing.
+#![cfg_attr(
+    not(test),
+    warn(clippy::arithmetic_side_effects, clippy::indexing_slicing)
+)]
 
 //! Streams that arrive as AS4 User Messages. One User Message is one
 //! Stream, its parties and its collaboration beside it.
@@ -52,11 +57,7 @@ pub mod signal;
 pub mod signer;
 
 #[cfg(feature = "default")]
-use std::net::TcpListener;
-#[cfg(feature = "default")]
-use std::sync::Arc;
-#[cfg(feature = "default")]
-use std::time::Duration;
+use std::{net::TcpListener, sync::Arc, time::Duration};
 
 #[cfg(feature = "default")]
 pub use envelope::UserMessage;
@@ -75,7 +76,7 @@ pub use signal::Signal;
 #[cfg(feature = "default")]
 pub use signer::{Signer, Unsigned};
 #[cfg(feature = "default")]
-use transport::error::{Result, TransportError, protocol_error};
+use transport::error::{Result, protocol_error};
 #[cfg(feature = "default")]
 use transport::{Acknowledgement, Arrived, Directions, Taken, Transport, Verdict};
 
@@ -108,6 +109,22 @@ pub struct As4Transport {
     connections: Connections,
     /// The listener a Receive Location keeps, and Parties' connections.
     inbound: Inbound,
+}
+
+/// Where, as whom, and what is kept: a signer and a check have nothing to
+/// show.
+#[cfg(feature = "default")]
+impl std::fmt::Debug for As4Transport {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("As4Transport")
+            .field("endpoint", &self.endpoint)
+            .field("template", &self.template)
+            .field("checked", &self.check.is_some())
+            .field("timeout", &self.timeout)
+            .field("connections", &self.connections)
+            .field("inbound", &self.inbound)
+            .finish_non_exhaustive()
+    }
 }
 
 #[cfg(feature = "default")]
@@ -245,8 +262,7 @@ impl As4Transport {
         let acknowledgement = Acknowledgement::deferred(move |verdict| {
             // A Receipt that cannot be signed lets the Party go unanswered
             // — the dropped reply shuts its connection — and it resends.
-            let answer = receipting.answer(&answered, verdict)?;
-            reply.answer(&answer)
+            reply.answer(receipting.answer(&answered, verdict)?)
         });
         Ok(Some((
             message,
@@ -268,19 +284,15 @@ impl As4Transport {
                 self.receipting.signer.verify(&envelope, &attachments)?;
                 Signal::from_envelope(&envelope)
             });
-        if !(200..300).contains(&response.status) {
-            let retryable = http::status::retryable(response.status);
-            let why = match signal {
+        http::status::answered(response.status, || {
+            let why = match &signal {
                 Ok(Signal::Error {
                     code, description, ..
                 }) => format!("{code}: {description}"),
                 _ => String::from("no signal in the answer"),
             };
-            return Err(TransportError {
-                message: format!("the Party answered {} — {why}", response.status),
-                retryable,
-            });
-        }
+            format!("the Party answered {} — {why}", response.status)
+        })?;
         match signal? {
             Signal::Receipt { ref_to, .. } if ref_to == sent.message_id => Ok(()),
             Signal::Receipt { ref_to, .. } => Err(protocol_error(format!(
@@ -347,8 +359,7 @@ impl Transport for As4Transport {
     /// ([`envelope::message_id_of`]): a receiving MSH that has seen it
     /// receipts it again and does not deliver it again.
     fn send_from(&self, target: &str, outgoing: transport::Outgoing<'_>) -> Result<()> {
-        let bytes: &[u8] = &outgoing.gather()?;
-        self.post(target, bytes, outgoing.key())
+        self.post(target, outgoing.gather()?.into_owned(), outgoing.key())
     }
 
     /// The Parties turned away at their own connection: a POST that is not
@@ -361,24 +372,26 @@ impl Transport for As4Transport {
 
 #[cfg(feature = "default")]
 impl As4Transport {
-    /// The one send: one User Message posted and its Receipt verified.
-    fn post(&self, target: &str, bytes: &[u8], key: Option<&str>) -> Result<()> {
+    /// The one send: one User Message, its bytes taken, posted and its
+    /// Receipt verified.
+    fn post(&self, target: &str, bytes: Vec<u8>, key: Option<&str>) -> Result<()> {
         let endpoint = Endpoint::parse_under(self.resolve(target), &SCHEMES)?;
-        let message = self.template.fresh().keyed(key);
-        let attachments = vec![(message.payload_cid.clone(), bytes.to_vec())];
+        let message = self.template.fresh(key);
+        let attachments = vec![(message.payload_cid.clone(), bytes)];
         let envelope = self
             .receipting
             .signer
             .sign(message.envelope(), &attachments)?;
-        let (content_type, body) = mime::pack(&envelope, &attachments);
-        let request = Request::new("POST", endpoint.path())
-            .header("Host", &endpoint.authority())
-            .header("Content-Type", &content_type)
-            .body(&body);
-        let offer = Offer::Http11;
-        let response = self
-            .connections
-            .exchange(&endpoint, self.timeout, offer, &request)?;
+        let (content_type, body) = mime::pack(envelope, attachments);
+        let request = Request {
+            body,
+            ..Request::new("POST", endpoint.path())
+                .header("Host", &endpoint.authority())
+                .header("Content-Type", &content_type)
+        };
+        let response =
+            self.connections
+                .exchange(&endpoint, self.timeout, Offer::Http11, &request)?;
         self.verify_receipt(&response, &message)
     }
 }
@@ -390,6 +403,7 @@ mod tests {
     use net::http::{exchange, read_request, write_response};
     use std::io::{Read, Write};
     use transport::Configured;
+    use transport::error::TransportError;
     use transport::socket;
 
     fn secs(n: u64) -> Duration {
@@ -501,10 +515,10 @@ mod tests {
         let (far_end, listener, address) = far_end();
         let sender = std::thread::spawn(move || {
             let near = near(&address, "Buyer", "Seller");
-            let message = near.template().fresh();
+            let message = near.template().fresh(None);
             let near = near.shaped(message);
             let attachments = vec![(envelope::PAYLOAD_CID.to_string(), b"once".to_vec())];
-            let (content_type, body) = mime::pack(&near.template().envelope(), &attachments);
+            let (content_type, body) = mime::pack(near.template().envelope(), attachments);
             for _ in 0..2 {
                 let request = Request::new("POST", "/msh")
                     .header("Host", &address)
@@ -533,10 +547,10 @@ mod tests {
             .to_string();
         let sender = std::thread::spawn(move || {
             let near = near(&address, "Buyer", "Seller");
-            let message = near.template().fresh();
+            let message = near.template().fresh(None);
             let near = near.shaped(message);
             let attachments = vec![(envelope::PAYLOAD_CID.to_string(), b"twice".to_vec())];
-            let (content_type, body) = mime::pack(&near.template().envelope(), &attachments);
+            let (content_type, body) = mime::pack(near.template().envelope(), attachments);
             let mut said = Vec::new();
             for _ in 0..3 {
                 let request = Request::new("POST", "/msh")
@@ -561,11 +575,14 @@ mod tests {
         assert_eq!(again.taken().expect("taken").bytes, b"twice");
         assert!(seller.take_next().expect("third").is_none(), "taken once");
         let said = sender.join().expect("thread").expect("exchanged");
-        let refused = said[0].as_ref().expect_err("refused");
+        let [refused, second, third] = said.as_slice() else {
+            panic!("three posts: {said:?}");
+        };
+        let refused = refused.as_ref().expect_err("refused");
         assert!(refused.retryable, "{refused}");
         assert!(refused.message.contains("503"), "{refused}");
         assert!(refused.message.contains("EBMS:0004"), "{refused}");
-        assert!(said[1].is_ok() && said[2].is_ok(), "{said:?}");
+        assert!(second.is_ok() && third.is_ok(), "{said:?}");
     }
 
     #[test]
@@ -637,7 +654,7 @@ mod tests {
             let (mut reader, mut writer) = socket::split(stream).expect("split");
             read_request(&mut reader).expect("read");
             let other = UserMessage::new("Buyer", "Seller", "s", "a");
-            write_response(&mut writer, &soap(200, &Signal::receipt(&other))).expect("answered");
+            write_response(&mut writer, &soap(200, Signal::receipt(&other))).expect("answered");
         });
         let error = near(&address, "Buyer", "Seller")
             .send("", b"ISA")

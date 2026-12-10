@@ -16,7 +16,7 @@ pub const TEST_ACTION: &str = "http://docs.oasis-open.org/ebxml-msg/ebms/v3.0/ns
 /// Every setting a Location takes beyond its address, the Party's MSH a
 /// Send Location posts to, or the one a Receive Location listens at:
 /// `as4://host:port/msh`. The WS-Security certificate is the Location's
-/// credentials, not a setting.
+/// secret, not a setting.
 pub const SETTINGS: &Settings = &Settings {
     technology: env!("CARGO_PKG_NAME"),
     settings: &[

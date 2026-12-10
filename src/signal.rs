@@ -41,7 +41,7 @@ impl Signal {
     /// in.
     #[must_use]
     pub fn receipt(message: &UserMessage) -> String {
-        wrap(&format!(
+        wrap(format_args!(
             "<eb:SignalMessage>{}<eb:Receipt>{}</eb:Receipt></eb:SignalMessage>",
             info(Some(&message.message_id)),
             message.element()
@@ -52,7 +52,7 @@ impl Signal {
     /// the sender's log.
     #[must_use]
     pub fn error(ref_to: Option<&str>, code: &str, description: &str) -> String {
-        wrap(&format!(
+        wrap(format_args!(
             "<eb:SignalMessage>{}<eb:Error category=\"Content\" errorCode=\"{}\" \
              origin=\"ebMS\" severity=\"failure\"><eb:Description xml:lang=\"en\">{}\
              </eb:Description></eb:Error></eb:SignalMessage>",
@@ -89,14 +89,17 @@ impl Signal {
 
 /// The `eb:MessageInfo` of a signal: now, a new id, and what it answers.
 fn info(ref_to: Option<&str>) -> String {
-    let reference = ref_to
-        .map_or_default(|id| format!("<eb:RefToMessageId>{}</eb:RefToMessageId>", escape(id)));
-    format!(
-        "<eb:MessageInfo><eb:Timestamp>{}</eb:Timestamp><eb:MessageId>{}</eb:MessageId>\
-         {reference}</eb:MessageInfo>",
+    let mut info = format!(
+        "<eb:MessageInfo><eb:Timestamp>{}</eb:Timestamp><eb:MessageId>{}</eb:MessageId>",
         timestamp_now(),
         escape(&next_id())
-    )
+    );
+    if let Some(id) = ref_to {
+        let id = escape(id);
+        info.extend(["<eb:RefToMessageId>", id.as_str(), "</eb:RefToMessageId>"]);
+    }
+    info.push_str("</eb:MessageInfo>");
+    info
 }
 
 #[cfg(test)]

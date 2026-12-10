@@ -8,6 +8,8 @@
 //! local name, so a Party's prefix — `eb:`, `eb3:`, `ns2:` — does not
 //! matter; what matters is the element (ADR-0044).
 
+use std::fmt;
+
 use codec::civil::CivilTime;
 use codec::xml::{self, escape};
 use codec::{hex, random};
@@ -74,86 +76,48 @@ impl UserMessage {
         }
     }
 
-    /// This message again as a new one: a new id, a new timestamp, a new
-    /// conversation, everything else as it was — what a Send Location
-    /// does with the message it was configured with, per send.
+    /// This message again as a new one: a new timestamp, everything else as
+    /// it was — what a Send Location does with the message it was
+    /// configured with, per send. Its `eb:MessageId`, and the conversation
+    /// it opens, is formed from `key` where there is one
+    /// ([`message_id_of`]): the same on every attempt of one delivery,
+    /// which a receiving MSH detects a duplicate by and receipts again
+    /// rather than deliver again. Where there is none, it is new.
+    ///
+    /// Only what is kept is copied: until 2026-12-09 the whole message was
+    /// cloned and its id, conversation and timestamp dropped, and a keyed
+    /// send drew a random id only to replace it.
     #[must_use]
-    pub fn fresh(&self) -> Self {
-        let message_id = next_id();
+    pub fn fresh(&self, key: Option<&str>) -> Self {
+        let message_id = key.map_or_else(next_id, message_id_of);
         Self {
             conversation_id: message_id.clone(),
             message_id,
             timestamp: timestamp_now(),
-            ..self.clone()
-        }
-    }
-
-    /// This message, its `eb:MessageId` — and the conversation it opens —
-    /// formed from `key` where there is one ([`message_id_of`]): the same on
-    /// every attempt of one delivery, which a receiving MSH detects a
-    /// duplicate by and receipts again rather than deliver again.
-    #[must_use]
-    pub fn keyed(self, key: Option<&str>) -> Self {
-        match key {
-            Some(key) => Self {
-                message_id: message_id_of(key),
-                conversation_id: message_id_of(key),
-                ..self
-            },
-            None => self,
+            from: self.from.clone(),
+            to: self.to.clone(),
+            service: self.service.clone(),
+            action: self.action.clone(),
+            payload_cid: self.payload_cid.clone(),
+            party_type: self.party_type.clone(),
+            service_type: self.service_type.clone(),
+            agreement: self.agreement.clone(),
+            properties: self.properties.clone(),
+            payload_properties: self.payload_properties.clone(),
         }
     }
 
     /// The `eb:UserMessage` element alone, as the envelope and the Receipt
-    /// both carry it.
+    /// both carry it: written where it goes, never a text of its own.
     #[must_use]
-    pub fn element(&self) -> String {
-        let party_type = typed(self.party_type.as_deref());
-        let agreement = self.agreement.as_deref().map_or_default(|agreement| {
-            format!("<eb:AgreementRef>{}</eb:AgreementRef>", escape(agreement))
-        });
-        let properties = if self.properties.is_empty() {
-            String::new()
-        } else {
-            format!(
-                "<eb:MessageProperties>{}</eb:MessageProperties>",
-                property_elements(&self.properties)
-            )
-        };
-        let part_properties = if self.payload_properties.is_empty() {
-            String::new()
-        } else {
-            format!(
-                "<eb:PartProperties>{}</eb:PartProperties>",
-                property_elements(&self.payload_properties)
-            )
-        };
-        format!(
-            "<eb:UserMessage><eb:MessageInfo><eb:Timestamp>{}</eb:Timestamp>\
-             <eb:MessageId>{}</eb:MessageId></eb:MessageInfo>\
-             <eb:PartyInfo><eb:From><eb:PartyId{party_type}>{}</eb:PartyId>\
-             <eb:Role>{INITIATOR}</eb:Role></eb:From><eb:To><eb:PartyId{party_type}>{}\
-             </eb:PartyId><eb:Role>{RESPONDER}</eb:Role></eb:To></eb:PartyInfo>\
-             <eb:CollaborationInfo>{agreement}<eb:Service{}>{}</eb:Service>\
-             <eb:Action>{}</eb:Action><eb:ConversationId>{}</eb:ConversationId>\
-             </eb:CollaborationInfo>{properties}<eb:PayloadInfo><eb:PartInfo href=\"cid:{}\">\
-             {part_properties}</eb:PartInfo></eb:PayloadInfo></eb:UserMessage>",
-            escape(&self.timestamp),
-            escape(&self.message_id),
-            escape(&self.from),
-            escape(&self.to),
-            typed(self.service_type.as_deref()),
-            escape(&self.service),
-            escape(&self.action),
-            escape(&self.conversation_id),
-            escape(&self.payload_cid),
-        )
+    pub const fn element(&self) -> Element<'_> {
+        Element(self)
     }
 
     /// The whole envelope: the header with this message, an empty body.
     #[must_use]
     pub fn envelope(&self) -> String {
-        wrap(&self.element())
+        wrap(self.element())
     }
 
     /// The User Message an envelope carries.
@@ -186,7 +150,7 @@ impl UserMessage {
             service: required("Service")?,
             action: required("Action")?,
             conversation_id: xml::text(user, "ConversationId")?.unwrap_or_default(),
-            payload_cid: href.trim_start_matches("cid:").to_string(),
+            payload_cid: href.trim_prefix("cid:").to_string(),
             party_type: match xml::content(user, "From") {
                 Some(from) => xml::attribute(from, "PartyId", "type")?,
                 None => None,
@@ -205,25 +169,85 @@ impl UserMessage {
     }
 }
 
-/// ` type="…"` where a type is given, nothing where none is.
-fn typed(kind: Option<&str>) -> String {
-    kind.map_or_default(|kind| format!(" type=\"{}\"", escape(kind)))
+/// The `eb:UserMessage` element of one message, written straight into the
+/// envelope or the Receipt that carries it ([`UserMessage::element`]).
+#[derive(Clone, Copy, Debug)]
+pub struct Element<'m>(&'m UserMessage);
+
+impl fmt::Display for Element<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let message = self.0;
+        let party_type = Typed(message.party_type.as_deref());
+        write!(
+            f,
+            "<eb:UserMessage><eb:MessageInfo><eb:Timestamp>{}</eb:Timestamp>\
+             <eb:MessageId>{}</eb:MessageId></eb:MessageInfo>\
+             <eb:PartyInfo><eb:From><eb:PartyId{party_type}>{}</eb:PartyId>\
+             <eb:Role>{INITIATOR}</eb:Role></eb:From><eb:To><eb:PartyId{party_type}>{}\
+             </eb:PartyId><eb:Role>{RESPONDER}</eb:Role></eb:To></eb:PartyInfo>\
+             <eb:CollaborationInfo>",
+            escape(&message.timestamp),
+            escape(&message.message_id),
+            escape(&message.from),
+            escape(&message.to),
+        )?;
+        if let Some(agreement) = &message.agreement {
+            write!(
+                f,
+                "<eb:AgreementRef>{}</eb:AgreementRef>",
+                escape(agreement)
+            )?;
+        }
+        write!(
+            f,
+            "<eb:Service{}>{}</eb:Service><eb:Action>{}</eb:Action>\
+             <eb:ConversationId>{}</eb:ConversationId></eb:CollaborationInfo>",
+            Typed(message.service_type.as_deref()),
+            escape(&message.service),
+            escape(&message.action),
+            escape(&message.conversation_id),
+        )?;
+        property_elements(f, "MessageProperties", &message.properties)?;
+        write!(
+            f,
+            "<eb:PayloadInfo><eb:PartInfo href=\"cid:{}\">",
+            escape(&message.payload_cid)
+        )?;
+        property_elements(f, "PartProperties", &message.payload_properties)?;
+        f.write_str("</eb:PartInfo></eb:PayloadInfo></eb:UserMessage>")
+    }
 }
 
-/// `properties` as `eb:Property` elements, in order.
-fn property_elements(properties: &[(String, String)]) -> String {
-    use std::fmt::Write;
-    properties
-        .iter()
-        .fold(String::new(), |mut out, (name, value)| {
-            let _ = write!(
-                out,
-                "<eb:Property name=\"{}\">{}</eb:Property>",
-                escape(name),
-                escape(value)
-            );
-            out
-        })
+/// ` type="…"` where a type is given, nothing where none is.
+struct Typed<'a>(Option<&'a str>);
+
+impl fmt::Display for Typed<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0
+            .map_or(Ok(()), |kind| write!(f, " type=\"{}\"", escape(kind)))
+    }
+}
+
+/// `properties` as `eb:Property` elements, in order, inside one `eb:{list}`;
+/// nothing where there are none.
+fn property_elements(
+    f: &mut fmt::Formatter<'_>,
+    list: &str,
+    properties: &[(String, String)],
+) -> fmt::Result {
+    if properties.is_empty() {
+        return Ok(());
+    }
+    write!(f, "<eb:{list}>")?;
+    for (name, value) in properties {
+        write!(
+            f,
+            "<eb:Property name=\"{}\">{}</eb:Property>",
+            escape(name),
+            escape(value)
+        )?;
+    }
+    write!(f, "</eb:{list}>")
 }
 
 /// Every `Property` element in `within`, its `name` attribute and its
@@ -248,7 +272,7 @@ fn properties(within: &str) -> Result<Vec<(String, String)>> {
 
 /// `messaging` as the header of a SOAP 1.2 envelope with an empty body.
 #[must_use]
-pub fn wrap(messaging: &str) -> String {
+pub fn wrap(messaging: impl fmt::Display) -> String {
     format!(
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\
          <S12:Envelope xmlns:S12=\"{SOAP}\" xmlns:eb=\"{EBMS}\"><S12:Header>\
@@ -265,13 +289,18 @@ pub fn message_id_of(key: &str) -> String {
 }
 
 /// A message id no other message carries: 128 random bits in hex, `@xmip`.
-pub(crate) fn next_id() -> String {
+/// Peppol's Standard Business Document header takes its instance
+/// identifier here.
+#[must_use]
+pub fn next_id() -> String {
     format!("{}@xmip", hex::encode(&random::array::<16>()))
 }
 
 /// The `eb:Timestamp` a message or a signal made now carries: RFC 3339 in
-/// UTC to the second, off the one clock (`xcore::Clock`).
-pub(crate) fn timestamp_now() -> String {
+/// UTC to the second, off the one clock (`xcore::Clock`). Peppol's Standard
+/// Business Document header takes its creation time here.
+#[must_use]
+pub fn timestamp_now() -> String {
     CivilTime::from_unix(SystemClock.unix_seconds()).rfc3339()
 }
 
@@ -341,7 +370,7 @@ mod tests {
             UserMessage::from_envelope(&envelope).expect("read"),
             message
         );
-        let again = message.fresh();
+        let again = message.fresh(None);
         assert_ne!(again.message_id, message.message_id);
         assert_eq!(again.conversation_id, again.message_id);
         assert_eq!(again.properties, message.properties);
