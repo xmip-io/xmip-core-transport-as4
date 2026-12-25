@@ -13,6 +13,12 @@ use transport::error::Result;
 
 /// What signs an envelope on the way out and verifies it on the way in.
 pub trait Signer: Send + Sync {
+    /// Whether this implementation requires a verified inbound signature.
+    /// Custom signers must explicitly attest that they reject unsigned input.
+    fn verifies_inbound(&self) -> bool {
+        false
+    }
+
     /// `envelope` with its `wsse:Security` header, the `attachments` —
     /// each a content id and its bytes — referenced from the signature.
     ///

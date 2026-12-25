@@ -1,5 +1,10 @@
 # xmip-core-transport-as4
 
+**Receive admission.** A configured Receive Location refuses to start without
+a signer that verifies inbound signatures. The built-in unsigned implementation
+cannot receive production traffic. Only isolated, single-exchange loopback tests
+exercise the unsigned receiver. The wire examples below describe that fixture.
+
 AS4 (Applicability Statement 4) transport: the OASIS ebMS 3.0 (ebXML Messaging Services) profile for the exchange AS2 made ordinary, done in SOAP 1.2 over HTTP. A POST's body is a MIME (Multipurpose Internet Mail Extensions) `multipart/related`: the SOAP envelope as its root part, with the `eb:Messaging` header naming the parties, the service, the action and the payload, and the payload beside it as an attachment by content id. One User Message is one Stream, its parties and its collaboration kept beside it. The far end answers on the same connection with a Signal Message: a Receipt naming the message it took, the proof a Party keeps, or an Error saying why not. A Receive Location answers the Parties that post to it; a Send Location posts to one and refuses the send where no Receipt comes back, the Receipt names another message, or an Error comes instead. A technology of [xmip-core-transport](https://github.com/xmip-io/xmip-core-transport).
 
 ## Sending and receiving

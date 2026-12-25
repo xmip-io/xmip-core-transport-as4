@@ -43,6 +43,26 @@ impl As4Transport {
             inbound: crate::Inbound::new(),
         }
     }
+
+    /// Serve one test exchange on a fresh loopback socket. A profile may
+    /// unwrap its envelope after the usual checks and receipt.
+    ///
+    /// # Errors
+    /// Returns the socket error if the local port cannot be bound.
+    pub fn into_loopback(
+        self,
+        unwrap: impl FnOnce(transport::Taken) -> Result<transport::Taken> + Send + 'static,
+    ) -> Result<Box<dyn FarEnd>> {
+        Ok(Box::new(Listening::bound(
+            move |listener: &TcpListener| {
+                let (_, arrived) = self.serve_one(listener)?.ok_or_else(|| {
+                    protocol_error("a message seen before: receipted, not delivered")
+                })?;
+                unwrap(arrived)
+            },
+            "127.0.0.1:0",
+        )?))
+    }
 }
 
 impl Loopback for As4Transport {
@@ -52,19 +72,7 @@ impl Loopback for As4Transport {
 
     /// A bound MSH waiting for its one User Message, which it receipts.
     fn far_end(&self) -> Result<Box<dyn FarEnd>> {
-        let transport = self.twin(self.endpoint.clone());
-        let bound = transport.bind()?;
-        Ok(Box::new(Listening::new(
-            move |listener: &TcpListener| {
-                transport
-                    .accept_one(listener)?
-                    .map(|(_, arrived)| arrived)
-                    .ok_or_else(|| {
-                        protocol_error("a message seen before: receipted, not delivered")
-                    })
-            },
-            bound,
-        )))
+        self.twin(self.endpoint.clone()).into_loopback(Ok)
     }
 
     fn send_to(&self, address: &str, payload: &[u8]) -> Result<()> {
