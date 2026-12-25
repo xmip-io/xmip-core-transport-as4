@@ -264,10 +264,13 @@ impl As4Transport {
             // — the dropped reply shuts its connection — and it resends.
             reply.answer(receipting.answer(&answered, verdict)?)
         });
-        Ok(Some((
-            message,
-            sender.on(Arrived::whole(origin, bytes, acknowledgement)),
-        )))
+        let record = Arrived::whole(origin, bytes, acknowledgement).with_record(&[
+            "as4",
+            &message.from,
+            &message.to,
+            &message.message_id,
+        ]);
+        Ok(Some((message, sender.on(record))))
     }
 
     /// Where a target names the Party's endpoint itself, or is empty and
@@ -567,11 +570,13 @@ mod tests {
         let (_, first) = seller.take_next().expect("first").expect("new");
         assert!(first.defers());
         assert!(!sender.is_finished(), "no Receipt before the verdict");
+        let source = first.source_record().expect("stable source");
         first.failed().expect("failed");
         let (_, again) = seller
             .take_next()
             .expect("again")
             .expect("not seen: failed");
+        assert_eq!(again.source_record(), Some(source));
         assert_eq!(again.taken().expect("taken").bytes, b"twice");
         assert!(seller.take_next().expect("third").is_none(), "taken once");
         let said = sender.join().expect("thread").expect("exchanged");
