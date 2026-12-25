@@ -51,7 +51,18 @@ impl As4Transport {
             "as4://{peer}{}?from={}&message-id={}&action={}",
             request.path, message.from, message.message_id, message.action
         );
-        let sender = server::Sender::of(request, peer);
+        let mut sender = server::Sender::of(request, peer);
+        let mut types = message
+            .payload_properties
+            .iter()
+            .filter(|(name, _)| name.eq_ignore_ascii_case("MimeType"));
+        if let Some((_, media)) = types.next() {
+            sender = sender.payload(if types.next().is_some() {
+                ""
+            } else {
+                media.as_str()
+            });
+        }
         Heard::Waiting(Ok(Some((message, origin, bytes, sender))))
     }
 
