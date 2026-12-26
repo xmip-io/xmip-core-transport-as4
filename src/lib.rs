@@ -48,6 +48,8 @@ mod loopback;
 #[cfg(feature = "default")]
 pub mod mime;
 #[cfg(feature = "default")]
+mod posting;
+#[cfg(feature = "default")]
 mod receipting;
 #[cfg(feature = "default")]
 mod settings;
@@ -62,15 +64,15 @@ use std::{net::TcpListener, sync::Arc, time::Duration};
 #[cfg(feature = "default")]
 pub use envelope::UserMessage;
 #[cfg(feature = "default")]
-use http::endpoint::{Connections, Offer};
+use http::endpoint::Connections;
 #[cfg(feature = "default")]
 use http::inbound::{Heard, Inbound};
 #[cfg(feature = "default")]
 use http::server;
 #[cfg(feature = "default")]
-use net::http::{Request, Response};
+use net::Schemes;
 #[cfg(feature = "default")]
-use net::{Endpoint, Schemes};
+use net::http::Response;
 #[cfg(feature = "default")]
 pub use signal::Signal;
 #[cfg(feature = "default")]
@@ -293,37 +295,6 @@ impl As4Transport {
     fn resolve<'a>(&'a self, target: &'a str) -> &'a str {
         transport::destination::named(target).unwrap_or(&self.endpoint)
     }
-
-    /// The Signal the Party answered, held against what was sent.
-    fn verify_receipt(&self, response: &Response, sent: &UserMessage) -> Result<()> {
-        let content_type = response.header_value("Content-Type").unwrap_or_default();
-        let signal =
-            mime::unpack(content_type, &response.body).and_then(|(envelope, attachments)| {
-                self.receipting.signer.verify(&envelope, &attachments)?;
-                Signal::from_envelope(&envelope)
-            });
-        http::status::answered(response.status, || {
-            let why = match &signal {
-                Ok(Signal::Error {
-                    code, description, ..
-                }) => format!("{code}: {description}"),
-                _ => String::from("no signal in the answer"),
-            };
-            format!("the Party answered {} — {why}", response.status)
-        })?;
-        match signal? {
-            Signal::Receipt { ref_to, .. } if ref_to == sent.message_id => Ok(()),
-            Signal::Receipt { ref_to, .. } => Err(protocol_error(format!(
-                "a receipt for {ref_to}, not for {}",
-                sent.message_id
-            ))),
-            Signal::Error {
-                code, description, ..
-            } => Err(protocol_error(format!(
-                "the Party refused the message: {code}: {description}"
-            ))),
-        }
-    }
 }
 
 /// The schemes a Party's endpoint is written in: `as4://` is `http://`
@@ -388,37 +359,12 @@ impl Transport for As4Transport {
     }
 }
 
-#[cfg(feature = "default")]
-impl As4Transport {
-    /// The one send: one User Message, its bytes taken, posted and its
-    /// Receipt verified.
-    fn post(&self, target: &str, bytes: Vec<u8>, key: Option<&str>) -> Result<()> {
-        let endpoint = Endpoint::parse_under(self.resolve(target), &SCHEMES)?;
-        let message = self.template.fresh(key);
-        let attachments = vec![(message.payload_cid.clone(), bytes)];
-        let envelope = self
-            .receipting
-            .signer
-            .sign(message.envelope(), &attachments)?;
-        let (content_type, body) = mime::pack(envelope, attachments);
-        let request = Request {
-            body,
-            ..Request::new("POST", endpoint.path())
-                .header("Host", &endpoint.authority())
-                .header("Content-Type", &content_type)
-        };
-        let response =
-            self.connections
-                .exchange(&endpoint, self.timeout, Offer::Http11, &request)?;
-        self.verify_receipt(&response, &message)
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::receipting::soap;
-    use net::http::{exchange, read_request, write_response};
+    use net::Endpoint;
+    use net::http::{Request, exchange, read_request, write_response};
     use std::io::{Read, Write};
     use transport::Configured;
     use transport::error::TransportError;
