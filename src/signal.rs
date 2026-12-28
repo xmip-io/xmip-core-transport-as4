@@ -68,10 +68,10 @@ impl Signal {
     /// Where the envelope has no `SignalMessage`, or one that is neither a
     /// Receipt naming a message nor an Error with a code.
     pub fn from_envelope(envelope: &str) -> Result<Self> {
-        let signal = xml::content(envelope, "SignalMessage")
+        let signal = xml::content(envelope, "SignalMessage")?
             .ok_or_else(|| protocol_error("an answer with no SignalMessage in it"))?;
         let ref_to = xml::text(signal, "RefToMessageId")?;
-        if xml::content(signal, "Receipt").is_some() {
+        if xml::content(signal, "Receipt")?.is_some() {
             return Ok(Self::Receipt {
                 ref_to: ref_to.ok_or_else(|| protocol_error("a Receipt naming no message"))?,
                 message_id: xml::text(signal, "MessageId")?.unwrap_or_default(),

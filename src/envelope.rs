@@ -126,7 +126,7 @@ impl UserMessage {
     /// Where the envelope has no `UserMessage`, or one without its message
     /// id, parties or payload reference.
     pub fn from_envelope(envelope: &str) -> Result<Self> {
-        let user = xml::content(envelope, "UserMessage")
+        let user = xml::content(envelope, "UserMessage")?
             .ok_or_else(|| protocol_error("an envelope with no UserMessage in it"))?;
         let required = |name: &str| {
             xml::text(user, name)?
@@ -134,7 +134,7 @@ impl UserMessage {
                 .ok_or_else(|| protocol_error(format!("a UserMessage with no {name}")))
         };
         let party = |side: &str| {
-            xml::content(user, side)
+            xml::content(user, side)?
                 .map(|party| xml::text(party, "PartyId"))
                 .transpose()?
                 .flatten()
@@ -151,17 +151,17 @@ impl UserMessage {
             action: required("Action")?,
             conversation_id: xml::text(user, "ConversationId")?.unwrap_or_default(),
             payload_cid: href.trim_prefix("cid:").to_string(),
-            party_type: match xml::content(user, "From") {
+            party_type: match xml::content(user, "From")? {
                 Some(from) => xml::attribute(from, "PartyId", "type")?,
                 None => None,
             },
             service_type: xml::attribute(user, "Service", "type")?,
             agreement: xml::text(user, "AgreementRef")?,
-            properties: xml::content(user, "MessageProperties")
+            properties: xml::content(user, "MessageProperties")?
                 .map(properties)
                 .transpose()?
                 .unwrap_or_default(),
-            payload_properties: xml::content(user, "PartInfo")
+            payload_properties: xml::content(user, "PartInfo")?
                 .map(properties)
                 .transpose()?
                 .unwrap_or_default(),
@@ -256,10 +256,12 @@ fn property_elements(
 ///
 /// # Errors
 ///
-/// A name or text holds an entity XML does not define.
+/// A name or text holds an entity XML does not define, or `within` is not
+/// XML to its end.
 fn properties(within: &str) -> Result<Vec<(String, String)>> {
     let mut found = Vec::new();
     for property in xml::elements(within, "Property") {
+        let property = property?;
         if property.closed_itself() {
             continue;
         }
