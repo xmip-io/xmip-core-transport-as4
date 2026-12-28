@@ -344,6 +344,10 @@ impl Transport for As4Transport {
         )
     }
 
+    fn taking(&self) -> transport::Taking {
+        transport::Taking::Whole("the User Message's signature is checked over all of it")
+    }
+
     /// The key is the User Message's `eb:MessageId`, `key@xmip`
     /// ([`envelope::message_id_of`]): a receiving MSH that has seen it
     /// receipts it again and does not deliver it again.
