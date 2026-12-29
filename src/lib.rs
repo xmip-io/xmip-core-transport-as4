@@ -452,8 +452,8 @@ mod tests {
         let parties = std::thread::spawn(move || {
             let at = Endpoint::parse(&format!("http://{address}/msh")).expect("parsed");
             let stranger = Request::new("POST", "/msh")
-                .header("Host", &address)
-                .header("Content-Type", "text/plain")
+                .header(codec::header::HOST, &address)
+                .header(codec::header::CONTENT_TYPE, codec::mime::PLAIN_TEXT)
                 .body(b"not a User Message");
             let connection = http::endpoint::connect(&at, Some(secs(2))).expect("connect");
             let refused = exchange(connection, &stranger).expect("answered");
@@ -498,8 +498,8 @@ mod tests {
             let (content_type, body) = mime::pack(near.template().envelope(), attachments);
             for _ in 0..2 {
                 let request = Request::new("POST", "/msh")
-                    .header("Host", &address)
-                    .header("Content-Type", &content_type)
+                    .header(codec::header::HOST, &address)
+                    .header(codec::header::CONTENT_TYPE, &content_type)
                     .body(&body);
                 let at = Endpoint::parse(&format!("http://{address}"))?;
                 let connection = http::endpoint::connect(&at, Some(secs(2)))?;
@@ -531,8 +531,8 @@ mod tests {
             let mut said = Vec::new();
             for _ in 0..3 {
                 let request = Request::new("POST", "/msh")
-                    .header("Host", &address)
-                    .header("Content-Type", &content_type)
+                    .header(codec::header::HOST, &address)
+                    .header(codec::header::CONTENT_TYPE, &content_type)
                     .body(&body);
                 let at = Endpoint::parse(&format!("http://{address}"))?;
                 let connection = http::endpoint::connect(&at, Some(secs(2)))?;

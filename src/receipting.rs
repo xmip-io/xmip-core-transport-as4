@@ -128,7 +128,7 @@ pub(crate) fn soap(status: u16, envelope: String) -> Response {
     let (content_type, body) = mime::pack(envelope, Vec::new());
     Response {
         body,
-        ..Response::new(status).header("Content-Type", &content_type)
+        ..Response::new(status).header(codec::header::CONTENT_TYPE, &content_type)
     }
 }
 

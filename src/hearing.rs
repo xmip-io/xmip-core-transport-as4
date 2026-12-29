@@ -73,7 +73,9 @@ impl As4Transport {
                 request.method
             )));
         }
-        let content_type = request.header_value("Content-Type").unwrap_or_default();
+        let content_type = request
+            .header_value(codec::header::CONTENT_TYPE)
+            .unwrap_or_default();
         let (envelope, attachments) = mime::unpack(content_type, &request.body)?;
         self.receipting.signer.verify(&envelope, &attachments)?;
         let message = UserMessage::from_envelope(&envelope)?;

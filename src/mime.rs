@@ -18,7 +18,7 @@ use codec::mime::{self, Part};
 use transport::error::{Result, TransportError, protocol_error};
 
 /// The media type of the envelope part.
-const SOAP_TYPE: &str = "application/soap+xml";
+const SOAP_TYPE: &str = mime::SOAP;
 /// The `Content-Type` of the envelope part, and of an envelope alone:
 /// [`SOAP_TYPE`] in UTF-8.
 const SOAP_TEXT: &str = "application/soap+xml; charset=utf-8";
@@ -26,7 +26,7 @@ const SOAP_TEXT: &str = "application/soap+xml; charset=utf-8";
 const ROOT_CID: &str = "envelope@xmip";
 
 /// The media types a Party may write the envelope part in.
-const ENVELOPE_TYPES: [&str; 3] = [SOAP_TYPE, "text/xml", "application/xml"];
+const ENVELOPE_TYPES: [&str; 3] = [SOAP_TYPE, mime::TEXT_XML, mime::XML];
 
 /// The parts beside the envelope: each a content id and its bytes.
 pub type Attachments = Vec<(String, Vec<u8>)>;
@@ -47,7 +47,7 @@ pub fn pack(envelope: String, attachments: Attachments) -> (Cow<'static, str>, V
         .chain(
             attachments
                 .into_iter()
-                .map(|(cid, bytes)| part(&cid, "application/octet-stream", bytes)),
+                .map(|(cid, bytes)| part(&cid, mime::OCTET_STREAM, bytes)),
         )
         .collect();
     (Cow::Owned(content_type), mime::write(&boundary, &parts))
@@ -100,9 +100,9 @@ fn not_text(refused: Utf8Error) -> TransportError {
 /// One part: its type, written `binary`, and its content id.
 fn part(cid: &str, content_type: &str, bytes: Vec<u8>) -> Part {
     Part::new(bytes)
-        .header("Content-Type", content_type)
+        .header(codec::header::CONTENT_TYPE, content_type)
         .header("Content-Transfer-Encoding", "binary")
-        .header("Content-ID", &format!("<{cid}>"))
+        .header(codec::header::CONTENT_ID, &format!("<{cid}>"))
 }
 
 /// Whether `content_type` is one an envelope part is written in.
@@ -150,7 +150,7 @@ mod tests {
         let (envelope, back) = unpack(kind, theirs).expect("unpacked");
         assert_eq!(envelope, "<E/>");
         assert_eq!(back, vec![("p1".to_string(), b"UNA".to_vec())]);
-        assert!(unpack("text/plain", b"hello").is_err());
+        assert!(unpack(mime::PLAIN_TEXT, b"hello").is_err());
         assert!(unpack(kind, b"--b1\r\nContent-Type: text/xml\r\n\r\n<E/>").is_err());
         assert!(unpack(kind, b"--b1\r\nContent-ID: <p>\r\n\r\nx\r\n--b1--\r\n").is_err());
     }

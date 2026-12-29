@@ -71,7 +71,7 @@ impl UserMessage {
             properties: Vec::new(),
             payload_properties: vec![(
                 "MimeType".to_string(),
-                "application/octet-stream".to_string(),
+                codec::mime::OCTET_STREAM.to_string(),
             )],
         }
     }

@@ -23,8 +23,8 @@ impl As4Transport {
         let request = Request {
             body,
             ..Request::new("POST", endpoint.path())
-                .header("Host", &endpoint.authority())
-                .header("Content-Type", &content_type)
+                .header(codec::header::HOST, &endpoint.authority())
+                .header(codec::header::CONTENT_TYPE, &content_type)
         };
         let response =
             self.connections
@@ -34,7 +34,9 @@ impl As4Transport {
 
     /// The Signal the Party answered, held against what was sent.
     pub(crate) fn verify_receipt(&self, response: &Response, sent: &UserMessage) -> Result<()> {
-        let content_type = response.header_value("Content-Type").unwrap_or_default();
+        let content_type = response
+            .header_value(codec::header::CONTENT_TYPE)
+            .unwrap_or_default();
         let signal =
             mime::unpack(content_type, &response.body).and_then(|(envelope, attachments)| {
                 self.receipting.signer.verify(&envelope, &attachments)?;
