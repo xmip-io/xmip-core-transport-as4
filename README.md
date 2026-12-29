@@ -31,9 +31,9 @@ A keyed send (`Outgoing::key`) carries the Journey's identifier as the User Mess
 
 ## Security
 
-- **The wire.** A receive listens in the clear: a Receive Location entered `as4s://` is refused as it binds (`http::server::listen`; ADR-0033, amendment 2026-11-13). A send to an `as4s://` or `https://` endpoint goes over Xmip's TLS (Transport Layer Security), [xmip-core-library-tls](https://github.com/xmip-io/xmip-core-library-tls), through the http technology's, which the `tls` feature turns on and the service links.
+- **The wire.** A Receive Location entered `as4://` listens in the clear; one entered `as4s://` terminates TLS (Transport Layer Security) with the node's `[provision.receive]` certificate (`http::inbound::Inbound::guarded_by`), and is refused as it binds on a node that names none. A send to an `as4s://` or `https://` endpoint goes over Xmip's TLS (Transport Layer Security), [xmip-core-library-tls](https://github.com/xmip-io/xmip-core-library-tls), through the http technology's, which the `tls` feature turns on and the service links.
 - **What it presents.** Nothing. With no frame declared, a Location that names a secret is refused at node start. The envelope and the Receipt go out as they are: the one `Signer` is `signer::Unsigned`, the exchange two Xmip nodes on one wire agree on, and nothing hands the crate another.
-- **Not spoken yet.** TLS on receive (open problem 68); WS-Security (Web Services Security), the XML Signature over the `eb:Messaging` header and every attachment that the AS4 profile asks for, and the signed references a Receipt carries back as non-repudiation (open problems 52 and 278).
+- **Not spoken yet.** WS-Security (Web Services Security), the XML Signature over the `eb:Messaging` header and every attachment that the AS4 profile asks for, and the signed references a Receipt carries back as non-repudiation (open problems 52 and 278).
 
 ## The declaration
 

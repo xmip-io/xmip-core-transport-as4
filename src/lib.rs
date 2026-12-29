@@ -202,7 +202,16 @@ impl As4Transport {
     /// permitted.
     pub fn bind(&self) -> Result<(TcpListener, String)> {
         self.require_verifier()?;
-        server::listen(&self.endpoint, &SCHEMES)
+        self.inbound.listen(&self.endpoint, &SCHEMES)
+    }
+
+    /// Its callers answered in TLS by `guard`, the node's, where its
+    /// address asks for TLS (`Inbound::guarded_by`).
+    #[cfg(feature = "tls")]
+    #[must_use]
+    pub fn guarded(mut self, guard: Option<&transport::Guard>) -> Self {
+        self.inbound = self.inbound.guarded_by(&self.endpoint, &SCHEMES, guard);
+        self
     }
 
     fn require_verifier(&self) -> Result<()> {
@@ -230,7 +239,7 @@ impl As4Transport {
     fn serve_one(&self, listener: &TcpListener) -> Result<Option<(UserMessage, Taken)>> {
         let clock = Arc::clone(self.connections.clock());
         server::serve_one_from(listener, self.timeout, clock, |request, peer| {
-            let heard = match self.hear(request, peer) {
+            let heard = match self.hear(request, &peer) {
                 Heard::Answered(said, answer) => return (said.map(|_| None), answer),
                 Heard::Refused(why, answer) => return (Err(why), answer),
                 Heard::Waiting(heard) => heard,
@@ -305,7 +314,7 @@ impl As4Transport {
 #[cfg(feature = "default")]
 pub const SCHEMES: Schemes = Schemes {
     plain: &["http", "as4", "peppol"],
-    secure: &["https", "as4s"],
+    secure: &["https", "as4s", "peppols"],
 };
 
 #[cfg(feature = "default")]

@@ -49,6 +49,13 @@ impl Configured for As4Transport {
         bind: Self::bind,
     });
 
+    /// A Receive Location entered in a scheme that asks for TLS answered by
+    /// the node's guard ([`As4Transport::guarded`]).
+    #[cfg(feature = "tls")]
+    fn guarded_by(self, guard: Option<&transport::Guard>) -> Result<Self> {
+        Ok(self.guarded(guard))
+    }
+
     /// Each caller's turn on a Receive Location, and an HTTP/2 peer's frames
     /// in a span both ways, counted on `clock`.
     fn timed_by(mut self, clock: &std::sync::Arc<dyn xcore::Clock>) -> Self {

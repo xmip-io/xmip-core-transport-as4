@@ -3,8 +3,6 @@
 //! receipted again at once; or one refused — not AS4, not for this party,
 //! not what the profile's check takes — answered its Error at once.
 
-use std::net::SocketAddr;
-
 use http::inbound::Heard;
 use http::server;
 use net::http::{Request, Response};
@@ -31,7 +29,7 @@ impl As4Transport {
     /// verdict, or what is answered at once — the Receipt again for one
     /// seen before, the Error, with the status that says why, for one
     /// refused.
-    pub(crate) fn hear(&self, request: &Request, peer: SocketAddr) -> Hearing {
+    pub(crate) fn hear(&self, request: &Request, peer: &server::Peer) -> Hearing {
         let (message, bytes) = match self.unpack(request) {
             Ok(unpacked) => unpacked,
             Err(error) => return refused(None, signal::VALUE_NOT_RECOGNIZED, error),
