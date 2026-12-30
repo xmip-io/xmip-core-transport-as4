@@ -4,7 +4,7 @@
 //! with an XML Signature inside a `wsse:Security` header, and the Receipt
 //! carries the signed references back as non-repudiation. Both need a
 //! certificate and a private key, which are the business of
-//! `xmip-core-authenticate-certificate`, the dependency the manifest names:
+//! `xmip-core-identity-certificate`, the dependency the manifest names:
 //! it supplies a [`Signer`] and this crate applies it to every envelope.
 //! Until it does, [`Unsigned`] leaves the envelope as it is, which is the
 //! exchange two Xmip nodes on one wire agree on.

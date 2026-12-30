@@ -17,7 +17,7 @@ path = "src/lib.rs"
 # POST, answered with a Receipt, and the request, the answer and the
 # endpoint are read there. Standard library otherwise: the envelope is
 # written and scanned here, as the estate does with flat XML. The
-# WS-Security signer the manifest names, xmip-core-authenticate-certificate,
+# WS-Security signer the manifest names, xmip-core-identity-certificate,
 # plugs in through the Signer trait. Its declaration takes the capability's
 # `timeout` (`transport::configured::timeout`).
 transport = { workspace = true }

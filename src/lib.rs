@@ -24,7 +24,7 @@
 //! message id seen before is receipted again and not handed up again.
 //!
 //! WS-Security signing needs a certificate. The [`Signer`] is what
-//! `xmip-core-authenticate-certificate` supplies, and without one the
+//! `xmip-core-identity-certificate` supplies, and without one the
 //! exchange is [`Unsigned`] — two Xmip nodes on one wire, or a Party's test
 //! bench. A profile — Peppol is one — shapes the User Message it sends
 //! through [`As4Transport::shaped`] and checks the one it takes through
